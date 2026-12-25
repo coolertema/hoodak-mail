@@ -88,7 +88,7 @@ const router = createBrowserRouter([
       },
       {
         path: "settings",
-        element: <PrivateRoute roles={['admin', 'user']}><div className="p-8">Settings (Work in Progress)</div></PrivateRoute>,
+        element: <PrivateRoute roles={['admin', 'user']}><Navigate to="/dashboard" replace /></PrivateRoute>,
       }
     ]
   },
@@ -104,7 +104,7 @@ export default function App() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <RouterProvider router={router} />
-          <Toaster position="top-right" />
+          <Toaster position="top-center" toastOptions={{duration:2500,style:{background:'#172339',color:'#f9fbff',border:'1px solid #ffffff24',borderRadius:18}}} />
         </AuthProvider>
       </QueryClientProvider>
     </GlobalErrorBoundary>

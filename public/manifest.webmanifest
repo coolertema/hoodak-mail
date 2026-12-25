@@ -1,0 +1,1 @@
+{"id":"/","name":"HoodakMail","short_name":"HoodakMail","description":"Почта команды Hoodak","lang":"ru","start_url":"/","scope":"/","display":"standalone","theme_color":"#111a34","background_color":"#111a34","icons":[{"src":"/mail-192.png","sizes":"192x192","type":"image/png"},{"src":"/mail-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

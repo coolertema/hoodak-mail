@@ -21,7 +21,7 @@ export function ComposeEmail({ onClose, initialValues }: {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!to || !subject || !body) {
-            toast.error('Please fill in all fields');
+            toast.error('Заполните все поля');
             return;
         }
 
@@ -53,12 +53,12 @@ export function ComposeEmail({ onClose, initialValues }: {
     return (
         <Card className="w-full max-w-2xl mx-auto">
             <CardHeader>
-                <CardTitle>Compose Email</CardTitle>
+                <CardTitle>От · {user?.mailboxAddress || user?.username}</CardTitle>
             </CardHeader>
             <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="space-y-2">
-                        <label htmlFor="to" className="text-sm font-medium">To</label>
+                        <label htmlFor="to" className="text-sm font-medium">Кому</label>
                         <Input
                             id="to"
                             placeholder="recipient@example.com"
@@ -68,10 +68,10 @@ export function ComposeEmail({ onClose, initialValues }: {
                         />
                     </div>
                     <div className="space-y-2">
-                        <label htmlFor="subject" className="text-sm font-medium">Subject</label>
+                        <label htmlFor="subject" className="text-sm font-medium">Тема</label>
                         <Input
                             id="subject"
-                            placeholder="Enter subject"
+                            placeholder="Тема письма"
                             value={subject}
                             onChange={(e) => setSubject(e.target.value)}
                             disabled={isSending}
@@ -79,7 +79,7 @@ export function ComposeEmail({ onClose, initialValues }: {
                     </div>
                     <div className="space-y-2">
                         <div className="flex justify-between items-center">
-                            <label htmlFor="body" className="text-sm font-medium">Message</label>
+                            <label htmlFor="body" className="text-sm font-medium">Сообщение</label>
                             <div className="flex items-center space-x-2">
                                 <span className="text-xs text-muted-foreground">Plain Text</span>
                                 <button
@@ -95,7 +95,7 @@ export function ComposeEmail({ onClose, initialValues }: {
                         <textarea
                             id="body"
                             className="flex min-h-[200px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                            placeholder="Type your message here..."
+                            placeholder="Текст письма…"
                             value={body}
                             onChange={(e) => setBody(e.target.value)}
                             disabled={isSending}
@@ -106,12 +106,12 @@ export function ComposeEmail({ onClose, initialValues }: {
                             {isSending ? (
                                 <>
                                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                    Sending...
+                                    Отправка…
                                 </>
                             ) : (
                                 <>
                                     <Send className="mr-2 h-4 w-4" />
-                                    Send Email
+                                    Отправить
                                 </>
                             )}
                         </Button>

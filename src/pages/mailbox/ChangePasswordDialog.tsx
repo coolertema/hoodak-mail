@@ -22,12 +22,12 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
         e.preventDefault();
 
         if (newPassword !== confirmPassword) {
-            toast.error("New passwords don't match");
+            toast.error("Пароли не совпадают");
             return;
         }
 
         if (newPassword.length < 6) {
-            toast.error("Password must be at least 6 characters");
+            toast.error("Минимум 6 символов");
             return;
         }
 
@@ -41,13 +41,13 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
                 })
             });
 
-            toast.success('Password changed successfully');
+            toast.success('Пароль изменён');
             onOpenChange(false);
             setCurrentPassword('');
             setNewPassword('');
             setConfirmPassword('');
         } catch (error) {
-            const msg = error instanceof Error ? error.message : 'Failed to change password';
+            const msg = error instanceof Error ? error.message : 'Не удалось изменить пароль';
             toast.error(msg);
         } finally {
             setIsLoading(false);
@@ -58,15 +58,15 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>Change Password</DialogTitle>
+                    <DialogTitle>Изменить пароль</DialogTitle>
                     <DialogDescription>
-                        Update your mailbox password.
+                        Введите текущий и новый пароли.
                     </DialogDescription>
                 </DialogHeader>
 
                 <form onSubmit={handleSubmit} className="space-y-4 py-4">
                     <div className="space-y-2">
-                        <Label htmlFor="current">Current Password</Label>
+                        <Label htmlFor="current">Текущий пароль</Label>
                         <Input
                             id="current"
                             type="password"
@@ -76,7 +76,7 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
                         />
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor="new">New Password</Label>
+                        <Label htmlFor="new">Новый пароль</Label>
                         <Input
                             id="new"
                             type="password"
@@ -86,7 +86,7 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
                         />
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor="confirm">Confirm New Password</Label>
+                        <Label htmlFor="confirm">Повторите пароль</Label>
                         <Input
                             id="confirm"
                             type="password"
@@ -97,10 +97,10 @@ export function ChangePasswordDialog({ open, onOpenChange }: ChangePasswordDialo
                     </div>
 
                     <DialogFooter>
-                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Отмена</Button>
                         <Button type="submit" disabled={isLoading}>
                             {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Change Password
+                            Изменить пароль
                         </Button>
                     </DialogFooter>
                 </form>

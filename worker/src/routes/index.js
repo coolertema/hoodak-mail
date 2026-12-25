@@ -257,6 +257,17 @@ export function createRouter() {
     };
 
     if (authPayload.mailboxAddress) response.mailboxAddress = authPayload.mailboxAddress;
+    // Reflect the existing grant in navigation. The send endpoint still enforces it.
+    if (authPayload.role === 'user' && authPayload.userId) {
+      response.can_send = 0;
+      try {
+        const db = await getDatabaseWithValidation(env);
+        const account = await db.prepare('SELECT can_send FROM users WHERE id = ?').bind(authPayload.userId).first();
+        response.can_send = account?.can_send ? 1 : 0;
+      } catch {
+        // Keep the inbox accessible if permissions cannot be loaded.
+      }
+    }
 
     // 邮箱用户返回邮箱地址
     if (authPayload.role === 'mailbox' && authPayload.mailboxAddress) {

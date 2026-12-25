@@ -7,9 +7,9 @@ export default function ComposePage() {
     const initialValues = location.state as { to?: string; subject?: string; body?: string } | undefined;
 
     return (
-        <div className="container max-w-2xl py-8">
+        <div className="container max-w-3xl py-8">
             <h1 className="text-2xl font-bold mb-6">
-                {initialValues?.to ? 'Reply to Email' : 'Compose New Email'}
+                {initialValues?.to ? 'Ответить' : 'Новое письмо'}
             </h1>
             <ComposeEmail 
                 onClose={() => navigate('/sent')} 

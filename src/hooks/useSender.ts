@@ -35,14 +35,14 @@ export function useSender() {
                 body: JSON.stringify(payload),
             });
             if (res.success) {
-                toast.success('Email sent successfully');
+                toast.success('Письмо отправлено');
                 return true;
             } else {
-                toast.error(String(res.error) || 'Failed to send email');
+                toast.error(String(res.error) || 'Не удалось отправить письмо');
                 return false;
             }
         } catch (error) {
-            const msg = error instanceof Error ? error.message : 'Failed to send email';
+            const msg = error instanceof Error ? error.message : 'Не удалось отправить письмо';
             toast.error(msg);
             return false;
         } finally {

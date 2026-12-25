@@ -1,112 +1,38 @@
-import { useState } from 'react';
-import { Outlet, NavLink } from 'react-router-dom';
-import { useAuth } from '@/context/AuthContext';
-import { Button } from '@/components/ui/button';
-import {
-    LayoutDashboard,
-    Mail,
-    Settings,
-    LogOut,
-    Menu,
-    X,
-    User,
-    PenSquare,
-    Send,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useAuth } from '@/context/AuthContext'
+import { Brand, Glyph, Install, Scenery } from '@/Scenery'
+import toast from 'react-hot-toast'
 
-interface LayoutProps {
-    children?: React.ReactNode;
+export default function Layout({children}:{children?:React.ReactNode}){
+  const {user,logout}=useAuth()
+  const {pathname}=useLocation()
+  const [open,menu]=useState(false)
+  const address=user?.mailboxAddress||(user?.role==='user'?user.username+'@'+user.mailDomain:user?.username)
+  const canSend=user?.role==='admin'||user?.role==='mailbox'||!!user?.can_send
+  const items=[
+    ['/mailbox','Входящие','inbox'],
+    ...(canSend?[['/sent','Отправленные','sent']]:[]),
+    ['/dashboard',user?.role==='admin'?'Управление':'Мой адрес','user']
+  ]
+  return <div className={'hm-app'+(open?' expanded':'')} onKeyDown={e=>{if(e.key==='Escape')menu(false)}}>
+    <Scenery/>
+    <div className="hm-mobile"><button className="hm-tool" aria-expanded={open} aria-label="Меню" onClick={()=>menu(!open)}><Glyph name="menu"/></button><Brand/><Install/></div>
+    {open&&<button className="hm-shade" aria-label="Закрыть меню" onClick={()=>menu(false)}/>}
+    <aside className="hm-rail">
+      <Brand/>
+      {canSend&&<NavLink to="/compose" className="hm-go" onClick={()=>menu(false)}><Glyph name="edit"/>Написать</NavLink>}
+      <nav>{items.map(([path,label,icon])=><NavLink to={path} key={path} onClick={()=>menu(false)}><Glyph name={icon}/>{label}</NavLink>)}</nav>
+      <div className="hm-bottom">
+        <Install/>
+        <button className="hm-ident" title="Скопировать адрес" onClick={async()=>{
+          try{await navigator.clipboard.writeText(address||'');toast.success('Скопировано')}catch{toast.error('Буфер обмена недоступен')}
+        }}><b>{address?.charAt(0).toUpperCase()}</b><span>{address?.split('@')[0]}<small>{address?.includes('@')?'@'+address.split('@')[1]:'Администратор'}</small></span><Glyph name="copy"/></button>
+        <button className="hm-exit" onClick={()=>logout()}><Glyph name="logout"/>Выйти</button>
+      </div>
+    </aside>
+    <main className="hm-content" key={pathname}>{children||<Outlet/>}</main>
+    <nav className="hm-dock">{[items[0],...(canSend?[['/compose','Написать','edit']]:[]),...items.slice(1)].map(([path,label,icon])=><NavLink to={path} key={path}><Glyph name={icon}/>{label}</NavLink>)}</nav>
+  </div>
 }
 
-export default function Layout({ children }: LayoutProps) {
-    const { user, logout } = useAuth();
-    const [isSidebarOpen, setSidebarOpen] = useState(false);
-    const toggleSidebar = () => setSidebarOpen(!isSidebarOpen);
-
-    const navItems = [
-        { to: '/dashboard', label: 'Главная', icon: LayoutDashboard, roles: ['admin', 'user'] },
-        { to: '/compose', label: 'Написать', icon: PenSquare, roles: ['admin', 'mailbox'] },
-        { to: '/mailbox', label: 'Входящие', icon: Mail, roles: ['admin', 'user', 'mailbox'] },
-        { to: '/sent', label: 'Отправленные', icon: Send, roles: ['admin', 'mailbox'] },
-        { to: '/settings', label: 'Настройки', icon: Settings, roles: ['admin'] },
-    ];
-
-    const filteredNavItems = navItems.filter(item => item.roles.includes(user?.role || ''));
-
-    return (
-        <div className="min-h-screen bg-background flex">
-            {/* Mobile Sidebar Overlay */}
-            {isSidebarOpen && (
-                <div
-                    className="fixed inset-0 bg-background/80 backdrop-blur-sm z-40 lg:hidden"
-                    onClick={() => setSidebarOpen(false)}
-                />
-            )}
-
-            {/* Sidebar */}
-            <aside
-                className={cn(
-                    "fixed inset-y-0 left-0 z-50 w-64 bg-card border-r transition-transform duration-200 ease-in-out lg:static lg:translate-x-0",
-                    isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-                )}
-            >
-                <div className="h-full flex flex-col">
-                    <div className="h-16 flex items-center px-6 border-b">
-                        <span className="text-xl font-bold bg-gradient-to-r from-primary to-blue-600 bg-clip-text text-transparent">
-                            HoodakMail
-                        </span>
-                    </div>
-
-                    <div className="flex-1 py-6 px-4 space-y-1">
-                        {filteredNavItems.map((item) => (
-                            <NavLink
-                                key={item.to}
-                                to={item.to}
-                                onClick={() => setSidebarOpen(false)}
-                                className={({ isActive }) => cn(
-                                    "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
-                                    isActive
-                                        ? "bg-primary/10 text-primary"
-                                        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                                )}
-                            >
-                                <item.icon className="h-4 w-4" />
-                                {item.label}
-                            </NavLink>
-                        ))}
-                    </div>
-
-                    <div className="p-4 border-t space-y-4">
-                        <div className="flex items-center gap-3 px-2">
-                            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
-                                <User className="h-4 w-4 text-primary" />
-                            </div>
-                            <div className="flex-1 overflow-hidden">
-                                <p className="text-sm font-medium truncate">{user?.username}</p>
-                                <p className="text-xs text-muted-foreground capitalize">{user?.role}</p>
-                            </div>
-                        </div>
-                        <Button variant="outline" className="w-full justify-start text-muted-foreground" onClick={() => logout()}>
-                            <LogOut className="mr-2 h-4 w-4" />
-                            Выйти
-                        </Button>
-                    </div>
-                </div>
-            </aside>
-
-            {/* Main Content */}
-            <main className="flex-1 flex flex-col min-w-0">
-                <header className="h-16 border-b flex items-center px-4 lg:px-8 justify-between lg:justify-end bg-background/50 backdrop-blur supports-[backdrop-filter]:bg-background/20 sticky top-0 z-30">
-                    <Button variant="ghost" size="icon" className="lg:hidden" onClick={toggleSidebar}>
-                        {isSidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-                    </Button>
-                </header>
-
-                <div className="flex-1">
-                    {children || <Outlet />}
-                </div>
-            </main>
-        </div>
-    );
-}
