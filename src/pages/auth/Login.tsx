@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { apiFetch } from '@/lib/api'
 import { Brand, Glyph, Install, Scenery } from '@/Scenery'
@@ -39,8 +39,8 @@ function Captcha({site,onToken,attempt}:{site:string;onToken:(s:string)=>void;at
   },[site,onToken,attempt])
   return <div ref={element} className="hm-captcha"/>
 }
-export default function Login(){
-  const {login,checkSession}=useAuth()
+export default function Login({adding=false}:{adding?:boolean}){
+  const {login,checkSession,user,isLoading}=useAuth()
   const navigate=useNavigate()
   const [signup,change]=useState(false)
   const [config,configure]=useState<Config>({signupEnabled:false,mailDomain:'hoodak-team.lol'})
@@ -74,9 +74,9 @@ export default function Login(){
     busy(true);warn('')
     try{
       if(signup){
-        const result=await apiFetch<{success:boolean;address:string}>('/api/register',{method:'POST',body:JSON.stringify({username:name,password,turnstileToken:token})})
+        const result=await apiFetch<{success:boolean;address:string;accountKey:string}>('/api/register',{method:'POST',body:JSON.stringify({username:name,password,turnstileToken:token})})
         try {
-          await checkSession()
+          await checkSession(result.accountKey,true)
         } catch {
           change(false);show(false);setToken('');setAgain('');setPass('')
           warn('Ящик создан. Войдите с указанным паролем.')
@@ -84,7 +84,7 @@ export default function Login(){
         }
         toast.success('Адрес '+result.address+' создан')
       }else await login({username:name,password})
-      navigate('/dashboard',{replace:true})
+      navigate(adding?'/mailbox':'/dashboard',{replace:true})
     }catch(e){
       if(signup && e instanceof Error && 'accountCreated' in e && e.accountCreated){
         change(false);show(false);setAgain('');setPass('')
@@ -93,13 +93,17 @@ export default function Login(){
       retry(x=>x+1);setToken('')
     }finally{busy(false)}
   }
+  if(isLoading)return <div className="hm-entry"/>
+  if(user&&!loading&&(!adding||user.accountKey==='main'))return <Navigate to="/dashboard" replace/>
+  if(adding&&!user&&!loading)return <Navigate to="/login" replace/>
   return <div className={'hm-entry'+(signup?' joining':'')}>
     <Scenery/>
     <div className="hm-top"><Brand/><Install/></div>
     <div className="hm-panel">
+      {adding&&<button className="hm-return" disabled={loading} onClick={()=>navigate('/mailbox',{replace:true})}><Glyph name="back"/>К письмам</button>}
       <div className="hm-letter" aria-hidden="true"><div className="hm-slip"><i/><i/></div><div className="hm-pocket"/><div className="hm-flap"/></div>
-      <h1>{signup?'Новая почта':'Вход в почту'}</h1>
-      <p className="hm-sub">{signup?'Выберите имя для своего ящика':config.mailDomain}</p>
+      <h1>{signup?'Новая почта':adding?'Добавить ящик':'Вход в почту'}</h1>
+      <p className="hm-sub">{adding?(signup?'Выберите имя для нового ящика':'Войдите в другой ящик HoodakMail'):signup?'Выберите имя для своего ящика':config.mailDomain}</p>
       {config.signupEnabled&&<div className="hm-switch" role="group" aria-label="Действие">
         <button type="button" aria-pressed={!signup} onClick={()=>toggle(false)}>Вход</button>
         <button type="button" aria-pressed={signup} onClick={()=>toggle(true)}>Регистрация</button>
@@ -123,7 +127,7 @@ export default function Login(){
           {config.turnstileSiteKey&&<Captcha site={config.turnstileSiteKey} onToken={setToken} attempt={attempt}/>}
         </div>}
         {error&&<div className="hm-error" role="alert" key={attempt}>{error}</div>}
-        <button type="submit" className="hm-go" disabled={loading}>{loading?'Подождите…':demo?'Открыть демо':signup?'Создать аккаунт':'Войти'}<Glyph name={loading?'refresh':'arrow'}/></button>
+        <button type="submit" className="hm-go" disabled={loading}>{loading?'Подождите…':demo?'Открыть демо':signup?'Создать аккаунт':adding?'Подключить ящик':'Войти'}<Glyph name={loading?'refresh':'arrow'}/></button>
       </form>
       <p className="hm-foot">{demo?'Демо без отправки данных. Пароль не нужен.':signup?'Создавая аккаунт, вы соглашаетесь не использовать HoodakMail для спама и незаконных действий.':<><Glyph name="lock"/>Защищено Cloudflare</>}</p>
     </div>

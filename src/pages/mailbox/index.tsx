@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { apiFetch } from '@/lib/api'
+import { accountFetch, apiFetch } from '@/lib/api'
 import { Glyph } from '@/Scenery'
 import toast from 'react-hot-toast'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
@@ -27,7 +27,8 @@ function Tool({name,label,run,active}:{name:string;label:string;run:()=>void;act
 export default function Mailbox(){
   const {user}=useAuth()
   const [params]=useSearchParams()
-  const target=params.get('mailbox')||user?.mailboxAddress||(user?.role==='user'?user.username+'@'+user.mailDomain:'')
+  const own=user?.mailboxAddress||(user?.role==='user'?user.username+'@'+user.mailDomain:'')
+  const target=user?.role==='admin' ? params.get('mailbox')||own : own
   return <Inbox key={target} target={target}/>
 }
 function Inbox({target}:{target:string}){
@@ -64,7 +65,7 @@ function Inbox({target}:{target:string}){
   },[auto,fetchList])
   const close=()=>{seq.current++;read(null);wait(null)}
   useEffect(()=>{
-    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!pw)close()}
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!pw&&!document.querySelector('dialog[open]'))close()}
     window.addEventListener('keydown',key)
     return ()=>window.removeEventListener('keydown',key)
   },[pw])
@@ -89,6 +90,18 @@ function Inbox({target}:{target:string}){
       toast.success('Письмо удалено')
       void fetchList(true)
     }catch{toast.error('Не удалось удалить письмо')}
+  }
+  async function downloadMail(id:number){
+    try{
+      const response=await accountFetch('/api/email/'+id+'/download')
+      if(!response.ok)throw new Error()
+      const url=URL.createObjectURL(await response.blob())
+      const link=document.createElement('a')
+      link.href=url
+      link.download='message-'+id+'.eml'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),30000)
+    }catch{toast.error('Не удалось скачать письмо')}
   }
   const visible=rows.filter(x=>(!onlyUnread||!x.is_read)&&[x.subject,x.preview,x.sender].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const count=rows.filter(x=>!x.is_read).length
@@ -121,8 +134,8 @@ function Inbox({target}:{target:string}){
         <div className="hm-bar">
           <Tool name="back" label="Назад" run={close}/>
           <div className="hm-spacer"/>
-          {canSend&&<button className="hm-answer" onClick={()=>navigate('/compose',{state:{to:mail.sender.match(/<([^>]+)>/)?.[1]||mail.sender,subject:/^re:/i.test(mail.subject)?mail.subject:'Re: '+(mail.subject||''),body:'\n\n\n— '+mail.sender+', '+date(mail.received_at,true)+'\n'}})}><Glyph name="reply"/>Ответить</button>}
-          {mail.download==='/api/email/'+mail.id+'/download'&&<a href={mail.download} download className="hm-tool" aria-label="Скачать EML" title="Скачать EML"><Glyph name="down"/></a>}
+          {canSend&&<button className="hm-answer" onClick={()=>navigate('/compose',{state:{accountKey:user?.accountKey,to:mail.sender.match(/<([^>]+)>/)?.[1]||mail.sender,subject:/^re:/i.test(mail.subject)?mail.subject:'Re: '+(mail.subject||''),body:'\n\n\n— '+mail.sender+', '+date(mail.received_at,true)+'\n'}})}><Glyph name="reply"/>Ответить</button>}
+          {mail.download==='/api/email/'+mail.id+'/download'&&<Tool name="down" label="Скачать EML" run={()=>void downloadMail(mail.id)}/>}
           <Tool name="trash" label="Удалить" run={()=>void remove(mail)}/>
         </div>
         <div className="hm-meta">

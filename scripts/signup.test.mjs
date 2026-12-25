@@ -96,3 +96,79 @@ test('signup on Workers, auto-login, cookie session and sign-in by alias and ful
   db.exec('UPDATE signup_rate_limits SET window_started_at = 0')
   assert.equal((await call('register',credentials)).status,409)
 })
+
+test('independent browser mailboxes, expiry, unread counts and selective logout', async t => {
+  const db = memoryD1()
+  // A new in-memory database needs its own one-shot schema initializer.
+  const {initDatabase} = await import('../worker/src/db/init.js?accounts')
+  await initDatabase(db)
+  t.after(() => db.close())
+  const env = { TEMP_MAIL_DB:db, JWT_TOKEN:crypto.randomUUID(), MAIL_DOMAIN:'example.org' }
+  const jar = new Map()
+  const call = async (path, key, data, headers = {}, cookies = [...jar.values()].join('; ')) => {
+    const response = await worker.fetch(new Request('https://mail.example.org/api/'+path, {
+      method: data ? 'POST' : 'GET',
+      headers: {'Content-Type':'application/json', 'CF-Connecting-IP':'192.0.2.3', Cookie:cookies,
+        ...(key ? {'X-Hoodak-Account':key} : {}), ...headers},
+      body: data ? JSON.stringify(data) : undefined
+    }), env, {})
+    for (const cookie of response.headers.getSetCookie()) {
+      assert.match(cookie,/HttpOnly; Secure; Path=\//)
+      const pair = cookie.split(';')[0]
+      const name = pair.split('=')[0]
+      if (cookie.includes('Max-Age=0')) jar.delete(name)
+      else jar.set(name,pair)
+    }
+    return response
+  }
+  const creds = username => ({username,password:crypto.randomUUID()+'x3'})
+  const alice = creds('firstbox'), bob = creds('secondbox')
+  const first = await call('register',null,alice)
+  assert.equal(first.status,201)
+  const a = (await first.json()).accountKey
+  const firstCookie = jar.get('iding-session')
+  assert.ok(firstCookie)
+  const second = await call('register',a,bob)
+  assert.equal(second.status,201)
+  const b = (await second.json()).accountKey
+  assert.notEqual(a,b)
+  assert.equal(jar.get('iding-session'),firstCookie)
+  assert.equal(jar.size,2)
+  assert.ok(jar.has('__Host-hm-'+b))
+  db.exec("INSERT INTO messages(mailbox_id,sender,subject) SELECT id, 'sender@example.org', local_part FROM mailboxes; UPDATE messages SET is_read=1 WHERE subject='firstbox'")
+  for (const [key, profile] of [[a,alice],[b,bob]]) {
+    const session = await call('session',key)
+    assert.equal(session.status,200)
+    const result = await session.json()
+    assert.equal(result.username,profile.username)
+    assert.equal(result.accountKey,key)
+    assert.deepEqual(result.accounts.map(x => [x.key,x.unread]),[[a,0],[b,1]])
+    const messages = await call('emails',key)
+    assert.equal(messages.status,200,await messages.clone().text())
+    assert.deepEqual((await messages.json()).map(m => m.subject),[profile.username])
+  }
+  assert.equal((await call('emails?mailbox=secondbox@example.org',a)).status,403)
+  assert.equal((await call('email/1',b)).status,403)
+  assert.equal((await call('email/2/download',a)).status,403)
+  assert.equal((await call('session',b,null,{},firstCookie)).status,401)
+  assert.equal((await call('emails',b,null,{},firstCookie)).status,401)
+  assert.equal((await call('session','u999')).status,401)
+  assert.equal((await call('login',a,{...bob,password:'not-valid'})).status,401)
+  assert.equal((await call('logout',a,{}, {Origin:'https://other.invalid'})).status,403)
+  assert.equal((await call('login',a,bob)).status,200)
+  assert.equal(jar.size,2)
+  assert.equal((await call('logout',a,{})).status,200)
+  assert.equal(jar.size,1)
+  assert.equal((await call('session',a)).status,401)
+  assert.equal((await (await call('session')).json()).accountKey,b)
+  assert.equal((await call('emails',b)).status,200)
+  assert.equal((await call('login',b,alice)).status,200)
+  assert.equal(jar.size,2)
+  assert.equal((await call('logout',b,{}, {'X-Hoodak-Logout':'all'})).status,200)
+  assert.equal(jar.size,0)
+  assert.equal((await call('session')).status,401)
+  const {createJwt} = await import('../worker/src/middleware/auth.js')
+  const expired = await createJwt(env.JWT_TOKEN,{role:'user',userId:1,exp:1})
+  assert.equal((await call('session',a,null,{},'iding-session='+expired)).status,401)
+  assert.equal(db.prepare('SELECT count(*) AS total FROM messages').first().total,2)
+})

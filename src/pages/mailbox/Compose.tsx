@@ -1,10 +1,13 @@
 import { ComposeEmail } from '@/components/shared/ComposeEmail';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
 
 export default function ComposePage() {
+    const { user } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    const initialValues = location.state as { to?: string; subject?: string; body?: string } | undefined;
+    const draft = location.state as { accountKey?: string; to?: string; subject?: string; body?: string } | undefined;
+    const initialValues = draft?.accountKey === user?.accountKey ? draft : undefined;
 
     return (
         <div className="container max-w-3xl py-8">

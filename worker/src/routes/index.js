@@ -3,7 +3,8 @@
  * @module routes
  */
 
-import { Router, createJwt, buildSessionCookie, verifyMailboxLogin, authMiddleware } from '../middleware/index.js';
+import { Router, createJwt, verifyMailboxLogin, authMiddleware } from '../middleware/index.js';
+import { accountKey, sessionCookie, clearCookie, COOKIE_NAME, MAX_ACCOUNTS } from '../middleware/auth.js';
 import { handleApiRequest } from '../api/index.js';
 import { getDatabaseWithValidation } from '../db/index.js';
 import { verifyPassword, hashPassword, sha256Hex } from '../utils/common.js';
@@ -24,7 +25,7 @@ export function createRouter() {
     }, { headers: { 'Cache-Control': 'public, max-age=300' } });
   });
 
-  router.post('/api/register', async ({ request, env }) => {
+  router.post('/api/register', async ({ request, env, sessions }) => {
     if (String(env.PUBLIC_SIGNUP_ENABLED || '1') === '0') {
       return Response.json({ message: 'Регистрация временно отключена' }, { status: 403 });
     }
@@ -109,9 +110,10 @@ export function createRouter() {
 
       const sessionDays = parseInt(env.SESSION_EXPIRE_DAYS, 10) || 7;
       const jwt = await createJwt(JWT_TOKEN, { role: 'user', username, userId: account.user_id, mailboxId: account.mailbox_id, mailboxAddress: address }, sessionDays);
-      const headers = new Headers({ 'Content-Type': 'application/json' });
-      headers.set('Set-Cookie', buildSessionCookie(jwt, request.url, sessionDays));
-      return new Response(JSON.stringify({ success: true, username, address }), { status: 201, headers });
+      const key = accountKey({role:'user', userId:account.user_id});
+      return Response.json({success:true, username, address, accountKey:key}, {
+        status:201, headers:{'Set-Cookie':sessionCookie(request, jwt, sessionDays, sessions, key), 'Cache-Control':'no-store'}
+      });
     } catch (error) {
       if (stage === 'request') return Response.json({ message:'Проверьте поля формы.' }, { status:400 });
       if (stage === 'storage' && /unique constraint/i.test(String(error?.message))) {
@@ -136,7 +138,7 @@ export function createRouter() {
 
   // =================== 认证相关路由 ===================
   router.post('/api/login', async (context) => {
-    const { request, env } = context;
+    const { request, env, sessions } = context;
     let DB;
     try {
       DB = await getDatabaseWithValidation(env);
@@ -150,6 +152,20 @@ export function createRouter() {
     const JWT_TOKEN = env.JWT_TOKEN || env.JWT_SECRET || '';
     // 从环境变量读取会话过期天数，默认7天
     const SESSION_EXPIRE_DAYS = parseInt(env.SESSION_EXPIRE_DAYS, 10) || 7;
+
+    const signedIn = async (payload, details = {}) => {
+      const key = accountKey(payload);
+      if (sessions.length && key === 'main') {
+        return Response.json({message:'Для этого входа откройте отдельный профиль браузера.'}, {status:409});
+      }
+      if (sessions.length >= MAX_ACCOUNTS && !sessions.some(item => item.key === key)) {
+        return Response.json({message:'Сначала выйдите из одного из ящиков на этом устройстве.'}, {status:409});
+      }
+      const token = await createJwt(JWT_TOKEN, payload, SESSION_EXPIRE_DAYS);
+      return Response.json({success:true, role:payload.role, accountKey:key, ...details}, {
+        headers:{'Set-Cookie':sessionCookie(request, token, SESSION_EXPIRE_DAYS, sessions, key), 'Cache-Control':'no-store'}
+      });
+    };
 
     try {
       const body = await request.json();
@@ -176,18 +192,12 @@ export function createRouter() {
           adminUserId = 0;
         }
 
-        const token = await createJwt(JWT_TOKEN, { role: 'admin', username: ADMIN_NAME, userId: adminUserId }, SESSION_EXPIRE_DAYS);
-        const headers = new Headers({ 'Content-Type': 'application/json' });
-        headers.set('Set-Cookie', buildSessionCookie(token, request.url, SESSION_EXPIRE_DAYS));
-        return new Response(JSON.stringify({ success: true, role: 'admin', can_send: 1, mailbox_limit: 9999 }), { headers });
+        return signedIn({role:'admin', username:ADMIN_NAME, userId:adminUserId}, {can_send:1, mailbox_limit:9999});
       }
 
       // 2) 访客
       if (name === 'guest' && GUEST_PASSWORD && password === GUEST_PASSWORD) {
-        const token = await createJwt(JWT_TOKEN, { role: 'guest', username: 'guest' }, SESSION_EXPIRE_DAYS);
-        const headers = new Headers({ 'Content-Type': 'application/json' });
-        headers.set('Set-Cookie', buildSessionCookie(token, request.url, SESSION_EXPIRE_DAYS));
-        return new Response(JSON.stringify({ success: true, role: 'guest' }), { headers });
+        return signedIn({role:'guest', username:'guest'});
       }
 
       // 3) 普通用户. Разрешаем вход как по логину, так и по адресу почты.
@@ -202,12 +212,10 @@ export function createRouter() {
           if (ok) {
             const role = (row.role === 'admin') ? 'admin' : 'user';
             const mailbox = await DB.prepare('SELECT m.id, m.address FROM user_mailboxes um JOIN mailboxes m ON m.id=um.mailbox_id WHERE um.user_id=? ORDER BY um.is_pinned DESC, um.id LIMIT 1').bind(row.id).first();
-            const token = await createJwt(JWT_TOKEN, { role, username: row.username, userId: row.id, mailboxId: mailbox?.id, mailboxAddress: mailbox?.address }, SESSION_EXPIRE_DAYS);
-            const headers = new Headers({ 'Content-Type': 'application/json' });
-            headers.set('Set-Cookie', buildSessionCookie(token, request.url, SESSION_EXPIRE_DAYS));
-            const canSend = role === 'admin' ? 1 : (row.can_send ? 1 : 0);
-            const mailboxLimit = role === 'admin' ? (row.mailbox_limit || 20) : (row.mailbox_limit || 10);
-            return new Response(JSON.stringify({ success: true, role, can_send: canSend, mailbox_limit: mailboxLimit }), { headers });
+            return signedIn({role, username:row.username, userId:row.id, mailboxId:mailbox?.id, mailboxAddress:mailbox?.address}, {
+              can_send: role === 'admin' || row.can_send ? 1 : 0,
+              mailbox_limit: row.mailbox_limit || (role === 'admin' ? 20 : 10)
+            });
           }
         }
       } catch (_) {
@@ -220,21 +228,8 @@ export function createRouter() {
         if (emailRegex.test(name)) {
           const mailboxInfo = await verifyMailboxLogin(name, password, DB);
           if (mailboxInfo) {
-            const token = await createJwt(JWT_TOKEN, {
-              role: 'mailbox',
-              username: name,
-              mailboxId: mailboxInfo.id,
-              mailboxAddress: mailboxInfo.address
-            }, SESSION_EXPIRE_DAYS);
-            const headers = new Headers({ 'Content-Type': 'application/json' });
-            headers.set('Set-Cookie', buildSessionCookie(token, request.url, SESSION_EXPIRE_DAYS));
-            return new Response(JSON.stringify({
-              success: true,
-              role: 'mailbox',
-              mailbox: mailboxInfo.address,
-              can_send: 1,
-              mailbox_limit: 1
-            }), { headers });
+            return signedIn({role:'mailbox', username:name, mailboxId:mailboxInfo.id, mailboxAddress:mailboxInfo.address},
+              {mailbox:mailboxInfo.address, can_send:1, mailbox_limit:1});
           }
         }
       } catch (_) {
@@ -247,20 +242,16 @@ export function createRouter() {
     }
   });
 
-  router.post('/api/logout', async (context) => {
-    const { request } = context;
-    const headers = new Headers({ 'Content-Type': 'application/json' });
-
-    try {
-      const u = new URL(request.url);
-      const isHttps = (u.protocol === 'https:');
-      const secureFlag = isHttps ? ' Secure;' : '';
-      headers.set('Set-Cookie', `iding-session=; HttpOnly;${secureFlag} Path=/; SameSite=Strict; Max-Age=0`);
-    } catch (_) {
-      headers.set('Set-Cookie', 'iding-session=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0');
+  router.post('/api/logout', async ({request, sessions}) => {
+    const headers = new Headers({'Cache-Control':'no-store'});
+    const selected = request.headers.get('X-Hoodak-Account');
+    const all = request.headers.get('X-Hoodak-Logout') === 'all';
+    for (const item of sessions) {
+      if (all || (selected ? item.key === selected : item.name === COOKIE_NAME)) {
+        headers.append('Set-Cookie', clearCookie(request, item.name));
+      }
     }
-
-    return new Response(JSON.stringify({ success: true }), { headers });
+    return Response.json({success:true}, {headers});
   });
 
   router.get('/api/session', async (context) => {
@@ -289,22 +280,33 @@ export function createRouter() {
     };
 
     if (authPayload.mailboxAddress) response.mailboxAddress = authPayload.mailboxAddress;
-    // Reflect the existing grant in navigation. The send endpoint still enforces it.
-    if (authPayload.role === 'user' && authPayload.userId) {
-      response.can_send = 0;
-      try {
-        const db = await getDatabaseWithValidation(env);
-        const account = await db.prepare('SELECT can_send FROM users WHERE id = ?').bind(authPayload.userId).first();
-        response.can_send = account?.can_send ? 1 : 0;
-      } catch {
-        // Keep the inbox accessible if permissions cannot be loaded.
+    response.accountKey = accountKey(authPayload);
+    response.maxAccounts = MAX_ACCOUNTS;
+    const personal = (context.sessions || []).filter(s => s.key !== 'main');
+    const counts = new Map();
+    if (personal.length) {
+      const db = env.TEMP_MAIL_DB;
+      if (authPayload.role === 'user') {
+        response.can_send = 0;
+        try {
+          const user = await db.prepare('SELECT can_send FROM users WHERE id = ?').bind(authPayload.userId).first();
+          response.can_send = user?.can_send ? 1 : 0;
+        } catch { /* Leave sending disabled. */ }
+      }
+      // Only count mail for verified sessions. Direct mailbox logins have a 24h view.
+      const ids = personal.filter(s => s.payload.mailboxId);
+      if (ids.length > 1) {
+        try {
+          const parts = ids.map(s => 'SELECT ? AS account, COUNT(*) AS unread FROM messages WHERE mailbox_id = ? AND is_read = 0' +
+            (s.payload.role === 'mailbox' ? " AND received_at >= datetime('now', '-24 hours')" : ''));
+          const {results} = await db.prepare(parts.join(' UNION ALL ')).bind(...ids.flatMap(s => [s.key, s.payload.mailboxId])).all();
+          for (const row of results) counts.set(row.account, row.unread);
+        } catch { /* Unread badges are optional. */ }
       }
     }
-
-    // 邮箱用户返回邮箱地址
-    if (authPayload.role === 'mailbox' && authPayload.mailboxAddress) {
-      response.mailboxAddress = authPayload.mailboxAddress;
-    }
+    response.accounts = personal.map(({key, payload}) => ({
+      key, address:payload.mailboxAddress || payload.username + '@' + response.mailDomain, unread:counts.get(key)
+    }));
 
     return new Response(JSON.stringify(response), {
       status: 200,

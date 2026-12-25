@@ -6,6 +6,57 @@
 import { verifyPassword as verifyStoredPassword, hashPassword as hashStoredPassword } from '../utils/common.js';
 
 export const COOKIE_NAME = 'iding-session';
+export const MAX_ACCOUNTS = 8;
+const SELECTOR = 'X-Hoodak-Account';
+
+// The selector is a public label. Only a verified HttpOnly cookie grants access.
+export function accountKey(payload) {
+  if (payload.role === 'user' && payload.userId) return 'u' + payload.userId;
+  if (payload.role === 'mailbox' && payload.mailboxId) return 'm' + payload.mailboxId;
+  return 'main';
+}
+
+function cookiePrefix(request) {
+  return new URL(request.url).protocol === 'https:' ? '__Host-hm-' : 'hm-dev-';
+}
+
+export async function browserSessions(request, secret, only) {
+  if (!secret) return [];
+  const prefix = cookiePrefix(request);
+  const items = [];
+  for (const pair of (request.headers.get('Cookie') || '').split(';')) {
+    const [name, token] = pair.trim().split('=');
+    if (!token) continue;
+    if (name !== COOKIE_NAME) {
+      if (!name.startsWith(prefix)) continue;
+      const label = name.slice(prefix.length);
+      if (!/^[um][1-9][0-9]*$/.test(label) || (only && only !== label)) continue;
+    }
+    items.push({name, token});
+    if (items.length >= MAX_ACCOUNTS + 1) break;
+  }
+  const found = new Map();
+  for (const {name, token} of items) {
+    const payload = await verifyJwt(secret, COOKIE_NAME + '=' + token);
+    if (!payload) continue;
+    const key = accountKey(payload);
+    if (only && key !== only) continue;
+    if (name !== COOKIE_NAME && name !== prefix + key) continue;
+    found.set(key, {key, name, payload});
+  }
+  return [...found.values()];
+}
+
+export function sessionCookie(request, token, days, sessions, key) {
+  const existing = sessions.find(item => item.key === key);
+  const name = existing?.name || (sessions.length ? cookiePrefix(request) + key : COOKIE_NAME);
+  return buildSessionCookie(token, request.url, days, name);
+}
+
+export function clearCookie(request, name) {
+  const secure = new URL(request.url).protocol === 'https:' ? ' Secure;' : '';
+  return name + '=; HttpOnly;' + secure + ' Path=/; SameSite=Lax; Max-Age=0';
+}
 
 // 默认会话过期时间（天）
 const DEFAULT_SESSION_EXPIRE_DAYS = 7;
@@ -70,7 +121,7 @@ export async function verifyJwt(secret, cookieHeader) {
     const valid = await crypto.subtle.verify('HMAC', key, base64UrlDecode(parts[2]), encoder.encode(parts[0] + '.' + parts[1]));
     if (!valid) return false;
     const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1])));
-    if (payload.exp <= Math.floor(Date.now() / 1000)) return false;
+    if (!Number.isFinite(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return false;
     return payload;
   } catch (_) {
     return false;
@@ -84,23 +135,10 @@ export async function verifyJwt(secret, cookieHeader) {
  * @param {number} expireDays - 过期天数（可选，默认7天）
  * @returns {string} Cookie字符串
  */
-export function buildSessionCookie(token, reqUrl = '', expireDays = DEFAULT_SESSION_EXPIRE_DAYS) {
+export function buildSessionCookie(token, reqUrl = '', expireDays = DEFAULT_SESSION_EXPIRE_DAYS, name = COOKIE_NAME) {
   const maxAge = getSessionExpireSeconds(expireDays);
-  try {
-    const u = new URL(reqUrl || 'http://localhost/');
-    let isHttps = (u.protocol === 'https:');
-    
-    // In local development, depending on proxy routing, we might see https or an IP.
-    // Ensure we don't set Secure if testing on localhost to avoid silent browser drops.
-    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
-      isHttps = false; 
-    }
-    
-    const secureFlag = isHttps ? ' Secure;' : '';
-    return `${COOKIE_NAME}=${token}; HttpOnly;${secureFlag} Path=/; SameSite=Lax; Max-Age=${maxAge}`;
-  } catch (_) {
-    return `${COOKIE_NAME}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}`;
-  }
+  const secure = reqUrl.startsWith('https://') ? ' Secure;' : '';
+  return name + '=' + token + '; HttpOnly;' + secure + ' Path=/; SameSite=Lax; Max-Age=' + maxAge;
 }
 
 // ... existing code ...
@@ -222,7 +260,7 @@ export async function verifyJwtWithCache(JWT_TOKEN, cookieHeader) {
   if (!payload) {
     payload = JWT_TOKEN ? await verifyJwt(JWT_TOKEN, cookieHeader) : false;
     if (token && payload) {
-      globalThis.__JWT_CACHE__.set(token, { payload, exp: now + 30 * 60 * 1000 });
+      globalThis.__JWT_CACHE__.set(token, { payload, exp: Math.min(payload.exp * 1000, now + 30 * 60 * 1000) });
     }
   }
 
@@ -278,6 +316,24 @@ export async function authMiddleware(context) {
 
   const publicPaths = ['/api/login', '/api/logout', '/api/register', '/api/public-config'];
   if (publicPaths.includes(url.pathname)) {
+    if (url.pathname === '/api/public-config') return null;
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) return Response.json({message:'Недопустимый источник запроса.'}, {status:403});
+    const secret = env.JWT_TOKEN || env.JWT_SECRET || '';
+    if (!secret) return Response.json({message:'Сервис авторизации не настроен.'}, {status:503});
+    const sessions = await browserSessions(request, secret);
+    context.sessions = sessions;
+    if (url.pathname === '/api/logout') return null;
+    const selected = request.headers.get(SELECTOR);
+    if (selected && !sessions.some(item => item.key === selected)) {
+      return Response.json({message:'Сеанс завершён. Обновите страницу.'}, {status:401});
+    }
+    if (sessions.length && (!selected || sessions.some(s => s.key === 'main'))) {
+      return Response.json({message:'Откройте «Мои ящики» для добавления адреса или завершите текущий сеанс.'}, {status:409});
+    }
+    if (url.pathname === '/api/register' && sessions.length >= MAX_ACCOUNTS) {
+      return Response.json({message:'Сначала выйдите из одного из ящиков на этом устройстве.'}, {status:409});
+    }
     return null;
   }
 
@@ -295,8 +351,14 @@ export async function authMiddleware(context) {
       return null;
     }
 
-    const cookieHeader = request.headers.get('Cookie') || '';
-    const payload = await verifyJwtWithCache(JWT_TOKEN, cookieHeader);
+    const selected = request.headers.get(SELECTOR);
+    const listing = url.pathname === '/api/session';
+    // Never use a different account for an expired or stale tab.
+    const sessions = await browserSessions(request, JWT_TOKEN, listing ? null : selected);
+    const current = selected ? sessions.find(item => item.key === selected)
+      : listing ? sessions[0] : sessions.find(item => item.name === COOKIE_NAME);
+    const payload = current?.payload;
+    if (listing) context.sessions = sessions;
     
     if (!payload) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { 

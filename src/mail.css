@@ -11,7 +11,7 @@
 .hm-bottom{margin-top:auto}
 .hm-bottom .hm-install{justify-content:start;background:none;border:0;box-shadow:none;padding:12px 15px;margin-bottom:66px}
 .hm-ident{padding:14px 8px;gap:10px;text-align:left;border-top:1px solid #fff1;overflow:hidden}
-.hm-ident b,.hm-avatar{height:36px;width:36px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:560;background:linear-gradient(145deg,#5489dc,#42497d);box-shadow:inset 0 1px #fff3;color:#fff}
+.hm-avatar{height:36px;width:36px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:560;background:linear-gradient(145deg,#5489dc,#42497d);box-shadow:inset 0 1px #fff3;color:#fff}
 .hm-ident span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:white}
 .hm-ident small{display:block;color:#a6afc8;font-size:11px}
 .hm-ident .hm-glyph{width:15px}
@@ -104,3 +104,51 @@
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .hm-still *,.hm-still *::before,.hm-still *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 
+
+/* Account switcher */
+.hm-accounts-link,.hm-add-account,.hm-return,.hm-accounts footer button,.hm-mobile-tools,.hm-quick{display:flex;align-items:center}
+.hm-accounts-link{width:100%;padding:12px 15px;gap:13px;font-size:14px;color:#c5ccdf;font-weight:510;border-radius:14px}
+.hm-accounts-link small,.hm-unread{padding:2px 7px;border-radius:12px;font-size:12px;font-weight:600;background:#aacdff21;color:#d9e8ff;font-variant-numeric:tabular-nums}
+.hm-accounts-link small{margin-left:auto}
+.hm-accounts-link:hover,.hm-ident:hover,.hm-accounts footer button:hover,.hm-dialog.hm-accounts .hm-tool:hover{background:#e2eeff12;color:white}
+.hm-ident .hm-avatar,.hm-quick .hm-avatar{margin:0;height:35px;width:35px}
+.hm-ident b.hm-avatar{background-color:transparent}
+.hm-mobile-tools{gap:10px}
+.hm-quick{gap:4px;padding:2px 6px 2px 2px;border-radius:99px;background:#0e153655;box-shadow:inset 0 0 0 1px #ffffff21}
+.hm-dialog.hm-accounts{padding:0;width:min(410px,94vw);max-height:calc(100dvh - 40px);overflow:auto;border-radius:28px;background:linear-gradient(155deg,#253350eb,#101628f7 66%);backdrop-filter:var(--hm-frost);-webkit-backdrop-filter:var(--hm-frost);box-shadow:inset 0 1px #ffffff10,0 26px 90px #02061b66}
+.hm-accounts>div{padding:20px 16px 13px}
+.hm-accounts header,.hm-accounts footer,.hm-account-row,.hm-account-select{display:flex;align-items:center}
+.hm-accounts header{justify-content:space-between;margin:0 6px 14px 9px}
+.hm-accounts header h2{margin:0;font-weight:620;font-size:22px}
+.hm-dialog.hm-accounts .hm-tool{margin:0;float:none;width:40px;height:40px}
+.hm-account-list{display:grid;gap:5px;max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+.hm-account-row{background:#d4e5ff06;border-radius:18px;padding-right:6px;min-width:0;transition:background .22s}
+.hm-account-row[data-current=true]{background:linear-gradient(105deg,#a4caff27,#c6deff13);box-shadow:inset 0 0 0 1px #aed3ff35}
+.hm-account-select{flex:1;min-width:0;padding:13px 10px 13px 12px;gap:11px;text-align:left;border-radius:16px}
+.hm-account-select:focus-visible{outline-offset:-3px}
+.hm-account-select .hm-avatar{margin:0}
+.hm-account-select>span:first-of-type{flex:1;min-width:0}
+.hm-account-select strong,.hm-account-select span small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-account-select strong{font-weight:560;font-size:15px}
+.hm-account-select span small{font-size:12px;color:#bdc8e0}
+.hm-account-select .hm-glyph{color:#abd4ff}
+.hm-account-row>.hm-tool .hm-glyph{width:16px}
+.hm-add-account{justify-content:center;gap:8px;margin:12px 0 0;width:100%;border-radius:16px;color:#dcf0ff;background:#84b6ff22;box-shadow:inset 0 0 0 1px #a5c9ff1a;font-size:14px;font-weight:580;min-height:48px}
+.hm-accounts footer{margin-top:14px;border-top:1px solid #ffffff14;padding-top:10px;justify-content:space-between}
+.hm-accounts footer button{font-size:13px;color:#c3cee4;min-height:41px;padding:0 10px;gap:8px;border-radius:12px}
+.hm-accounts footer button+button{color:#ffc0bf}
+.hm-accounts footer svg{width:16px}
+.hm-return{gap:6px;font-size:13px;color:#d5def6;border-radius:18px;min-height:36px;margin:-12px 0 6px -8px;padding:0 10px}
+.hm-return svg{width:16px}
+@media(hover:hover){
+  .hm-account-row:hover,.hm-add-account:hover,.hm-return:hover{background:#afd3ff23}
+}
+@media(max-width:600px){
+  .hm-dialog.hm-accounts{margin:auto auto 0;width:100%;max-width:100%;border-radius:28px 28px 0 0;border-bottom:0;max-height:calc(100dvh - 20px - env(safe-area-inset-top))}
+  .hm-dialog.hm-accounts[open]{animation:hm-rise .38s var(--hm-spring)}
+  .hm-accounts>div{padding:12px 14px var(--hm-safe)}
+  .hm-accounts>div:before{content:'';display:block;margin:0 auto 10px;background:#ffffff35;border-radius:8px;width:38px;height:4px}
+  .hm-accounts footer button{min-height:44px}
+}
+@media(max-width:365px){.hm-mobile-tools{gap:6px}.hm-mobile .hm-brand{font-size:16px}.hm-mobile{padding-inline:10px}.hm-accounts footer button{padding-inline:6px;font-size:12px}}
+@keyframes hm-rise{from{transform:translateY(60px);opacity:0}to{transform:none;opacity:1}}

@@ -51,13 +51,17 @@ const AuthenticatedRoute = () => {
   if (!user) return <Navigate to="/login" replace />;
 
   return (
-    <Layout>
+    <Layout key={user.accountKey}>
       <Outlet />
     </Layout>
   );
 };
 
 const router = createBrowserRouter([
+  {
+    path: "/add-account",
+    element: <Login adding />,
+  },
   {
     path: "/login",
     element: <Login />,

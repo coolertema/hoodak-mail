@@ -4,7 +4,7 @@ import { apiFetch } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
-import { Mail, Users, Copy, ShieldCheck } from 'lucide-react';
+import { Mail, Users, Copy, ShieldCheck, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserList } from './UserList';
@@ -41,7 +41,7 @@ export default function Dashboard() {
         void fetchStats();
     }, [fetchStats]);
 
-    if (isPersonalUser) {
+    if (isPersonalUser && user) {
         const address = user?.mailboxAddress || `${user?.username}@${user?.mailDomain || 'hoodak-team.lol'}`;
         const copyAddress = async () => {
             try { await navigator.clipboard.writeText(address); } catch { toast.error('Буфер обмена недоступен'); return; }
@@ -64,9 +64,10 @@ export default function Dashboard() {
                             <div className="rounded-xl border bg-primary/10 p-3"><Mail className="h-6 w-6 text-primary" /></div>
                         </div>
                     </CardHeader>
-                    <CardContent className="grid gap-3 sm:grid-cols-2">
+                    <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                         <Button asChild className="h-11"><Link to={`/mailbox?mailbox=${encodeURIComponent(address)}`}><Mail className="mr-2 h-4 w-4" />Открыть входящие</Link></Button>
                         <Button variant="outline" className="h-11" onClick={copyAddress}><Copy className="mr-2 h-4 w-4" />Скопировать адрес</Button>
+                        {user.accounts?.length < user.maxAccounts && <Button asChild variant="outline" className="h-11"><Link to="/add-account"><Plus className="mr-2 h-4 w-4" />Добавить ящик</Link></Button>}
                     </CardContent>
                 </Card>
                 <div className="grid gap-4 md:grid-cols-2">
