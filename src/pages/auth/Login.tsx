@@ -75,11 +75,20 @@ export default function Login(){
     try{
       if(signup){
         const result=await apiFetch<{success:boolean;address:string}>('/api/register',{method:'POST',body:JSON.stringify({username:name,password,turnstileToken:token})})
-        await checkSession()
+        try {
+          await checkSession()
+        } catch {
+          change(false);show(false);setToken('');setAgain('');setPass('')
+          warn('Ящик создан. Войдите с указанным паролем.')
+          return
+        }
         toast.success('Адрес '+result.address+' создан')
       }else await login({username:name,password})
       navigate('/dashboard',{replace:true})
     }catch(e){
+      if(signup && e instanceof Error && 'accountCreated' in e && e.accountCreated){
+        change(false);show(false);setAgain('');setPass('')
+      }
       warn(e instanceof Error?e.message:'Попробуйте ещё раз.')
       retry(x=>x+1);setToken('')
     }finally{busy(false)}
@@ -98,7 +107,7 @@ export default function Login(){
       <form method="post" onSubmit={submit} autoComplete={demo?'off':'on'}>
         <label htmlFor="hm-name">{signup?'Адрес почты':'Логин или почта'}</label>
         <div className="hm-field"><Glyph name="mail"/>
-          <input disabled={loading} autoCapitalize="none" spellCheck={false} autoCorrect="off" autoComplete={demo?'off':'username'} id="hm-name" placeholder={signup?'yourname':'Имя или адрес почты'} value={username}
+          <input disabled={loading} autoCapitalize="none" spellCheck={false} autoCorrect="off" autoComplete={demo?'off':'username'} id="hm-name" placeholder={signup?'Имя ящика':'Имя или адрес почты'} value={username}
            onChange={e=>setName(signup?e.target.value.toLowerCase().split('@')[0]:e.target.value)}/>
           {signup&&<span>@{config.mailDomain}</span>}
         </div>

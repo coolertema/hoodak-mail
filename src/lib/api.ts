@@ -32,6 +32,9 @@ export async function apiFetch<T = unknown>(
     if (!response.ok) {
         const payload = data as Record<string, unknown>;
         const error = new Error((payload?.message as string) || response.statusText || `API Error: ${response.status}`) as Error & { status?: number, statusText?: string };
+        if (endpoint === '/api/register' && payload?.accountCreated === true) {
+            Object.assign(error, { accountCreated: true });
+        }
         error.status = response.status;
         error.statusText = response.statusText;
         throw error;

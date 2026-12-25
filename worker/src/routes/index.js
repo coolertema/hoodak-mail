@@ -35,15 +35,19 @@ export function createRouter() {
     try { DB = await getDatabaseWithValidation(env); }
     catch (_) { return Response.json({ message: 'База данных недоступна' }, { status: 500 }); }
 
+    let stage = 'request';
+    let reservation;
+    let committed = false;
     try {
       const body = await request.json();
+      if (!body || typeof body !== 'object') return Response.json({message:'Проверьте поля формы.'}, {status:400});
       const username = String(body.username || '').trim().toLowerCase();
       const password = String(body.password || '');
       const domain = String(env.MAIL_DOMAIN || 'hoodak-team.lol').split(/[,\s]+/)[0].toLowerCase();
       const adminName = String(env.ADMIN_NAME || 'admin').trim().toLowerCase();
       const reserved = new Set(['admin', 'administrator', 'support', 'help', 'postmaster', 'abuse', 'security', 'root', 'system', 'info', adminName]);
 
-      if (!/^[a-z0-9](?:[a-z0-9._-]{1,30}[a-z0-9])?$/.test(username)) {
+      if (!/^[a-z0-9][a-z0-9._-]{1,30}[a-z0-9]$/.test(username)) {
         return Response.json({ message: 'Логин: 3–32 символа, латинские буквы, цифры, точка, дефис или подчёркивание' }, { status: 400 });
       }
       if (reserved.has(username)) return Response.json({ message: 'Этот адрес зарезервирован' }, { status: 400 });
@@ -51,19 +55,26 @@ export function createRouter() {
         return Response.json({ message: 'Пароль должен содержать 8–72 символа, букву и цифру' }, { status: 400 });
       }
 
+      stage = 'rate';
       const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
       const ipHash = await sha256Hex(`${JWT_TOKEN}:${ip}`);
       const now = Date.now();
-      const rate = await DB.prepare('SELECT window_started_at, attempts FROM signup_rate_limits WHERE ip_hash = ?').bind(ipHash).first();
-      if (rate && now - Number(rate.window_started_at) < 3600000 && Number(rate.attempts) >= 5) {
-        return Response.json({ message: 'Слишком много попыток. Попробуйте через час' }, { status: 429 });
+      // Reserve a slot atomically, even when two requests arrive together.
+      const window = await DB.prepare(
+        'INSERT INTO signup_rate_limits(ip_hash, window_started_at, attempts) VALUES(?, ?, 1) ' +
+        'ON CONFLICT(ip_hash) DO UPDATE SET ' +
+        'attempts = CASE WHEN window_started_at <= ? THEN 1 ELSE attempts + 1 END, ' +
+        'window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END ' +
+        'WHERE window_started_at <= ? OR attempts < 5 RETURNING window_started_at'
+      ).bind(ipHash, now, now - 3600000, now - 3600000, now - 3600000).first();
+      if (!window) {
+        const rate = await DB.prepare('SELECT window_started_at FROM signup_rate_limits WHERE ip_hash = ?').bind(ipHash).first();
+        const seconds = Math.max(1, Math.ceil((Number(rate?.window_started_at ?? now) + 3600000 - now) / 1000));
+        return Response.json({ message:'Лимит попыток. Попробуйте через ' + Math.ceil(seconds/60) + ' мин.' },
+          { status:429, headers:{ 'Retry-After': String(seconds) } });
       }
-      if (!rate || now - Number(rate.window_started_at) >= 3600000) {
-        await DB.prepare('INSERT INTO signup_rate_limits(ip_hash, window_started_at, attempts) VALUES(?, ?, 1) ON CONFLICT(ip_hash) DO UPDATE SET window_started_at=excluded.window_started_at, attempts=1').bind(ipHash, now).run();
-      } else {
-        await DB.prepare('UPDATE signup_rate_limits SET attempts = attempts + 1 WHERE ip_hash = ?').bind(ipHash).run();
-      }
-
+      reservation = { ipHash, start:window.window_started_at };
+      stage = 'challenge';
       const turnstileSecret = String(env.TURNSTILE_SECRET_KEY || '');
       if (turnstileSecret) {
         const token = String(body.turnstileToken || '');
@@ -73,20 +84,26 @@ export function createRouter() {
         form.set('response', token);
         if (ip !== 'unknown') form.set('remoteip', ip);
         const verification = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+        if (!verification.ok) throw new Error('challenge_unavailable');
         const result = await verification.json();
         if (!result.success) return Response.json({ message: 'Проверка безопасности не пройдена' }, { status: 400 });
       }
 
+      stage = 'lookup';
       const address = `${username}@${domain}`;
       const exists = await DB.prepare('SELECT 1 FROM users WHERE username = ? UNION ALL SELECT 1 FROM mailboxes WHERE address = ? LIMIT 1').bind(username, address).all();
       if (exists?.results?.length) return Response.json({ message: 'Такой адрес уже занят' }, { status: 409 });
 
+      stage = 'password';
       const passwordHash = await hashPassword(password);
+      stage = 'storage';
       await DB.batch([
         DB.prepare("INSERT INTO users(username, password_hash, role, can_send, mailbox_limit) VALUES(?, ?, 'user', 0, 1)").bind(username, passwordHash),
         DB.prepare('INSERT INTO mailboxes(address, local_part, domain, last_accessed_at, can_login) VALUES(?, ?, ?, CURRENT_TIMESTAMP, 0)').bind(address, username, domain),
         DB.prepare('INSERT INTO user_mailboxes(user_id, mailbox_id, is_pinned) SELECT u.id, m.id, 1 FROM users u, mailboxes m WHERE u.username = ? AND m.address = ?').bind(username, address)
       ]);
+      committed = true;
+      stage = 'session';
       const account = await DB.prepare('SELECT u.id AS user_id, m.id AS mailbox_id FROM users u JOIN user_mailboxes um ON um.user_id=u.id JOIN mailboxes m ON m.id=um.mailbox_id WHERE u.username=? LIMIT 1').bind(username).first();
       if (!account) throw new Error('account_creation_failed');
 
@@ -96,9 +113,24 @@ export function createRouter() {
       headers.set('Set-Cookie', buildSessionCookie(jwt, request.url, sessionDays));
       return new Response(JSON.stringify({ success: true, username, address }), { status: 201, headers });
     } catch (error) {
-      console.error('Public signup failed:', error);
-      const duplicate = String(error?.message || '').toLowerCase().includes('unique');
-      return Response.json({ message: duplicate ? 'Такой адрес уже занят' : 'Не удалось создать аккаунт' }, { status: duplicate ? 409 : 500 });
+      if (stage === 'request') return Response.json({ message:'Проверьте поля формы.' }, { status:400 });
+      if (stage === 'storage' && /unique constraint/i.test(String(error?.message))) {
+        return Response.json({ message:'Такой адрес уже занят' }, { status:409 });
+      }
+      console.error('Signup failed', stage, error?.name, request.headers.get('CF-Ray'));
+      if (committed) {
+        return Response.json({ message:'Ящик создан. Войдите с указанным паролем.', accountCreated:true }, { status:503 });
+      }
+      if (reservation) {
+        try {
+          await DB.prepare('UPDATE signup_rate_limits SET attempts = attempts - 1 WHERE ip_hash = ? AND window_started_at = ? AND attempts > 0')
+            .bind(reservation.ipHash, reservation.start).run();
+        } catch { console.warn('Signup attempt refund failed'); }
+      }
+      const message = stage === 'challenge' ? 'Проверка от ботов временно недоступна.' :
+        stage === 'password' ? 'Не удалось обработать пароль на сервере.' :
+        'Сервис регистрации временно недоступен.';
+      return Response.json({ message: message + ' Попробуйте позже.', code:'signup_' + stage }, { status:503 });
     }
   });
 
@@ -122,10 +154,10 @@ export function createRouter() {
     try {
       const body = await request.json();
       const name = String(body.username || '').trim().toLowerCase();
-      const password = String(body.password || '').trim();
+      const password = String(body.password || '');
 
       if (!name || !password) {
-        return new Response('用户名或密码不能为空', { status: 400 });
+        return Response.json({message:'Введите логин и пароль.'}, {status:400});
       }
 
       // 1) 管理员
@@ -209,7 +241,7 @@ export function createRouter() {
         // 继续
       }
 
-      return new Response('用户名或密码错误', { status: 401 });
+      return Response.json({message:'Неверный логин или пароль.'}, {status:401});
     } catch (_) {
       return new Response('Bad Request', { status: 400 });
     }

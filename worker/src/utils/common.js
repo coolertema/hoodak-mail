@@ -59,7 +59,9 @@ export async function sha256Hex(text) {
 }
 
 const PASSWORD_SCHEME = 'pbkdf2-sha256';
-const PASSWORD_ITERATIONS = 120000;
+// workerd rejects PBKDF2 calls above 100,000 iterations. This applies only
+// to new records. Verification uses the count stored with each password.
+const PASSWORD_ITERATIONS = 100_000;
 
 function bytesToBase64(bytes) {
   let binary = '';
